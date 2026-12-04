@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createRound } from '../round.mjs';
+
+const setup = () => createRound({ random: () => 0 });
+test('countdown and exact active deadline are independent of render cadence', () => {
+  const game = setup();
+  game.start(100);
+  assert.equal(game.snapshot(3099).phase, 'countdown');
+  assert.equal(game.press(0, 0, 3099), 'ignored');
+  const first = game.snapshot(3100);
+  assert.equal(first.phase, 'active');
+  assert.equal(first.remaining, 30000);
+  assert.equal(game.press(first.target, first.signal, 33100), 'ignored');
+  assert.equal(game.snapshot(33100).phase, 'finished');
+  assert.equal(game.snapshot(33101).median, null);
+  const skipped = setup();
+  skipped.start(0);
+  assert.equal(skipped.snapshot(34000).phase, 'finished');
+});
+test('score, miss, stale inputs, best combo, and median only for valid hits', () => {
+  const game = setup();
+  game.start(0);
+  const a = game.snapshot(3000);
+  assert.equal(game.press(a.target, a.signal, 3080), 'hit');
+  assert.equal(game.press(a.target, a.signal, 3081), 'ignored');
+  const b = game.snapshot(3081);
+  assert.notEqual(a.target, b.target);
+  assert.equal(game.press(b.target, b.signal, 3200), 'hit');
+  const c = game.snapshot(3200);
+  assert.equal(game.press((c.target + 1) % 9, c.signal, 3250), 'miss');
+  assert.equal(game.snapshot(3250).combo, 0);
+  assert.equal(game.press(c.target, c.signal, 3500), 'hit');
+  const done = game.snapshot(33000);
+  assert.deepEqual([done.score, done.best, done.misses, done.median], [3, 2, 1, 120]);
+});
+test('active pause excludes hidden time, invalidates buffered input, and preserves time', () => {
+  const game = setup();
+  game.start(0);
+  const first = game.snapshot(3000);
+  game.pause(3100);
+  assert.equal(game.press(first.target, first.signal, 9000), 'ignored');
+  assert.equal(game.snapshot(9000).remaining, 29900);
+  game.resume(10000);
+  const resumed = game.snapshot(10000);
+  assert.equal(resumed.target, first.target);
+  assert.notEqual(resumed.signal, first.signal);
+  assert.equal(game.press(first.target, first.signal, 10040), 'ignored');
+  assert.equal(game.press(first.target, resumed.signal, 10050), 'hit');
+  assert.equal(game.snapshot(39899).phase, 'active');
+  assert.equal(game.snapshot(39900).median, 150);
+});
+test('countdown pause and replay never carry score or old identifiers', () => {
+  const game = setup();
+  game.start(0);
+  game.pause(2000);
+  game.resume(9000);
+  assert.equal(game.snapshot(9999).phase, 'countdown');
+  const a = game.snapshot(10000);
+  game.press(a.target, a.signal, 10100);
+  assert.equal(game.snapshot(40000).score, 1);
+  game.start(42000);
+  const b = game.snapshot(45000);
+  assert.equal(b.score + b.combo + b.best + b.misses, 0);
+  assert.equal(game.press(b.target, a.signal, 45001), 'ignored');
+});
+test('old timestamps cannot rewind the countdown or produce negative durations', () => {
+  const game = setup();
+  game.start(0);
+  const a = game.snapshot(3100);
+  assert.equal(game.press(a.target, a.signal, 3000), 'hit');
+  assert.equal(game.snapshot(33000).median, 0);
+});

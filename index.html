@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Signal Shift</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main class="machine" aria-labelledby="title">
+ <header class="identity"><span class="badge">◇ SIGNAL LAB</span><span>BOOTH / 01</span></header>
+ <section class="intro">
+  <h1 id="title">Signal <em>Shift</em></h1>
+  <p>One grid. Thirty seconds. Hit the diamond.</p>
+ </section>
+ <section class="play" aria-label="Reaction game">
+   <div class="readout"><span id="phase" class="badge">STANDBY</span><span id="timer" aria-label="Time remaining">30.0</span></div>
+   <progress id="progress" max="30000" value="30000" aria-label="Round time remaining"></progress>
+   <div class="board" id="board" tabindex="-1" role="group" aria-label="Target grid"></div>
+   <div class="actions"><button id="action" class="control" type="button">Start round</button><label><input type="checkbox" id="motion"> Reduce motion</label></div>
+   <p class="hint" id="hint">Tap or click the diamond. On a keyboard, use 1–9 as marked.</p>
+   <p class="sr-only" id="announce" role="status" aria-atomic="true"></p>
+   <noscript>Enable JavaScript to play Signal Shift.</noscript>
+ </section>
+ <section class="scores" aria-label="Scores">
+   <div><span>HITS</span><strong id="score">0</strong></div><div><span id="combo-label">COMBO</span><strong id="combo">0</strong></div><div><span>MEDIAN</span><strong id="median">—</strong></div>
+ </section>
+ <footer>OFFLINE / NO AUDIO <span>LOCAL SESSION</span></footer>
+</main>
+<script type="module" src="./game.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Signal Shift</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#11131e;color:#f5f4ff;--muted:#bbc0dc;--edge:#434760;--signal:#fbf48b;--deep:#171a2a}
+*{box-sizing:border-box}
+body{margin:0;min-width:0;padding:clamp(12px,4vw,35px) 12px}
+.machine{max-width:610px;margin:auto;padding:clamp(14px,4vw,32px);background:radial-gradient(ellipse at 95% 0%,#302751 0,transparent 58%),#1d2032;border:1px solid var(--edge);border-radius:24px}
+.identity,footer,.readout,.actions{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.identity,footer,.badge,.scores span{font:700 .72rem/1.2 ui-monospace,monospace;letter-spacing:.12em;color:var(--muted)}
+.badge{color:var(--signal)}
+.intro{margin:12px 0}
+h1{font-weight:850;font-size:clamp(2.05rem,9vw,4.4rem);line-height:1;letter-spacing:-.06em;margin:0}
+h1 em{font-style:normal;color:var(--signal)}
+.intro p,.hint{color:var(--muted);margin:8px 0 0;font-size:.89rem}
+.play{background:var(--deep);border:1px solid var(--edge);padding:clamp(10px,3vw,18px);border-radius:16px}
+#timer{font:700 1.45rem/1 ui-monospace,monospace;font-variant-numeric:tabular-nums}
+progress{appearance:none;display:block;width:100%;height:5px;background:#3a3d55;border:0;border-radius:99px;margin:9px 0 12px;overflow:hidden;accent-color:var(--signal)}
+progress::-webkit-progress-bar{background:#3a3d55} progress::-webkit-progress-value{background:var(--signal)} progress::-moz-progress-bar{background:var(--signal)}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cell{background:#232740;color:var(--muted);border:1px solid #535976;border-radius:10px;min-height:52px;height:clamp(52px,12.5vw,85px);position:relative;cursor:pointer;touch-action:manipulation}
+.cell .key{position:absolute;top:4px;left:7px;font:bold .73rem ui-monospace,monospace}
+.cell .mark{font-size:1.15rem}
+.cell.hot{color:#151624;background:var(--signal);border-color:var(--signal)}
+.cell.hot .mark{display:inline-block;font-size:1.95rem;line-height:1;animation:arrive 130ms ease-out}
+@keyframes arrive{from{transform:scale(.85)}to{transform:scale(1)}}
+button:focus-visible,input:focus-visible{outline:3px solid #c5bbff;outline-offset:2px}
+.actions{margin-top:12px;flex-wrap:wrap}
+.control{font:inherit;font-weight:750;color:#161624;background:#c5bbff;border:0;border-radius:9px;padding:8px 14px;min-height:44px;cursor:pointer}
+.actions label{color:var(--muted);font-size:.82rem;display:flex;gap:5px;align-items:center;min-height:44px}
+.scores{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;gap:7px;margin:12px 0}
+.scores div{display:grid;gap:3px;padding:7px 2px;background:#252842;border-radius:9px}
+.scores strong{font-size:clamp(.92rem,4.2vw,1.3rem);font-variant-numeric:tabular-nums}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+[hidden]{display:none!important}
+[data-motion="reduce"] *,[data-motion="reduce"] *::before,[data-motion="reduce"] *::after{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-height:780px) and (min-width:700px){body{padding-top:12px;padding-bottom:12px}.machine{padding:18px 25px}.intro{margin:8px 0}.cell{height:64px}}
+</style>
+</head>
+<body>
+<main class="machine" aria-labelledby="title">
+ <header class="identity"><span class="badge">◇ SIGNAL LAB</span><span>BOOTH / 01</span></header>
+ <section class="intro">
+  <h1 id="title">Signal <em>Shift</em></h1>
+  <p>One grid. Thirty seconds. Hit the diamond.</p>
+ </section>
+ <section class="play" aria-label="Reaction game">
+   <div class="readout"><span id="phase" class="badge">STANDBY</span><span id="timer" aria-label="Time remaining">30.0</span></div>
+   <progress id="progress" max="30000" value="30000" aria-label="Round time remaining"></progress>
+   <div class="board" id="board" tabindex="-1" role="group" aria-label="Target grid"></div>
+   <div class="actions"><button id="action" class="control" type="button">Start round</button><label><input type="checkbox" id="motion"> Reduce motion</label></div>
+   <p class="hint" id="hint">Tap or click the diamond. On a keyboard, use 1–9 as marked.</p>
+   <p class="sr-only" id="announce" role="status" aria-atomic="true"></p>
+   <noscript>Enable JavaScript to play Signal Shift.</noscript>
+ </section>
+ <section class="scores" aria-label="Scores">
+   <div><span>HITS</span><strong id="score">0</strong></div><div><span id="combo-label">COMBO</span><strong id="combo">0</strong></div><div><span>MEDIAN</span><strong id="median">—</strong></div>
+ </section>
+ <footer>OFFLINE / NO AUDIO <span>LOCAL SESSION</span></footer>
+</main>
+<script>
+(() => {
+function nextTarget(previous, roll) {
+  if (!Number.isInteger(previous) || previous < -1 || previous > 8) {
+    throw new RangeError("Invalid previous cell");
+  }
+  if (!Number.isFinite(roll) || roll < 0 || roll >= 1) {
+    throw new RangeError("Invalid random value");
+  }
+  if (previous === -1) {
+    return Math.floor(roll * 9);
+  }
+  const slot = Math.floor(roll * 8);
+  return slot >= previous ? slot + 1 : slot;
+}
+
+
+function createRound({ random = Math.random } = {}) {
+  let phase = 'idle', deadline = 0, shownAt = 0, lastTime = -Infinity;
+  let held = null, target = -1, signal = 0, combo = 0, best = 0, misses = 0;
+  let hits = [];
+  const nowAt = (time) => {
+    if (!Number.isFinite(time)) throw new TypeError('Expected a finite clock reading');
+    lastTime = Math.max(lastTime, time);
+    return lastTime;
+  };
+  function reveal(time) {
+    target = nextTarget(target, random());
+    signal += 1;
+    shownAt = time;
+  }
+  function advance(time) {
+    if (phase === 'countdown' && time >= deadline) {
+      phase = 'active';
+      deadline += 30000;
+      if (time < deadline) reveal(time);
+    }
+    if (phase === 'active' && time >= deadline) {
+      phase = 'finished';
+      target = -1;
+    }
+  }
+  function start(at) {
+    const time = nowAt(at);
+    if (phase !== 'idle' && phase !== 'finished') return;
+    phase = 'countdown';
+    deadline = time + 3000;
+    target = -1;
+    combo = best = misses = 0;
+    hits = [];
+    held = null;
+  }
+  function pause(at) {
+    const time = nowAt(at);
+    advance(time);
+    if (phase !== 'countdown' && phase !== 'active') return;
+    held = { phase, remaining: deadline - time, at: time };
+    phase = 'paused';
+  }
+  function resume(at) {
+    const time = nowAt(at);
+    if (phase !== 'paused') return;
+    phase = held.phase;
+    deadline = time + held.remaining;
+    if (phase === 'active') {
+      shownAt += time - held.at;
+      signal += 1;
+    }
+    held = null;
+  }
+  function press(cell, seenSignal, at) {
+    const time = nowAt(at);
+    advance(time);
+    if (phase !== 'active' || seenSignal !== signal ||
+        !Number.isInteger(cell) || cell < 0 || cell > 8) return 'ignored';
+    if (cell !== target) {
+      misses++;
+      combo = 0;
+      return 'miss';
+    }
+    hits.push(time - shownAt);
+    combo++;
+    best = Math.max(best, combo);
+    reveal(time);
+    return 'hit';
+  }
+  function median() {
+    if (!hits.length) return null;
+    const ordered = [...hits].sort((a, b) => a - b);
+    const mid = Math.floor(ordered.length / 2);
+    return ordered.length % 2 ? ordered[mid] : (ordered[mid - 1] + ordered[mid]) / 2;
+  }
+  function snapshot(at) {
+    const time = nowAt(at);
+    advance(time);
+    return {
+      phase,
+      remaining: phase === 'paused' ? held.remaining :
+        phase === 'countdown' || phase === 'active' ? Math.max(0, deadline - time) :
+        phase === 'idle' ? 30000 : 0,
+      target: phase === 'active' ? target : -1,
+      signal, score: hits.length, combo, best, misses,
+      median: phase === 'finished' ? median() : null,
+    };
+  }
+  return { start, pause, resume, press, snapshot };
+}
+
+
+const round = createRound();
+const by = (id) => document.getElementById(id);
+const action = by('action');
+const clock = () => performance.now();
+const pending = new Map();
+let frame = 0;
+let last = null;
+let displayedSignal = -1;
+let flash = '';
+const cells = Array.from({ length: 9 }, (_, i) => {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'cell';
+  btn.innerHTML = '<span class="key" aria-hidden="true"></span><span class="mark" aria-hidden="true">·</span>';
+  btn.firstElementChild.textContent = String(i + 1);
+  btn.addEventListener('pointerdown', (event) => {
+    if (event.isPrimary && event.button === 0) pending.set(event.pointerId, { i, signal: displayedSignal });
+  });
+  btn.addEventListener('pointerup', (event) => {
+    const down = pending.get(event.pointerId);
+    pending.delete(event.pointerId);
+    if (down?.i === i) strike(i, down.signal);
+  });
+  btn.addEventListener('click', (event) => {
+    // Native click from keyboard or assistive technology. Pointer was handled once on release.
+    if (event.detail === 0 && !event.pointerType) strike(i, displayedSignal);
+  });
+  by('board').append(btn);
+  return btn;
+});
+
+function strike(cell, signal) {
+  if (document.hidden) return;
+  const outcome = round.press(cell, signal, clock());
+  if (outcome === 'miss') flash = 'Miss. Combo reset.';
+  if (outcome === 'hit') flash = 'Hit.';
+  render();
+}
+function render() {
+  const state = round.snapshot(clock());
+  const { phase, score, combo, best, median, remaining, target, signal } = state;
+  const phaseChanged = last?.phase !== phase;
+  const targetChanged = phaseChanged || last?.signal !== signal;
+  const canAct = ['idle', 'paused', 'finished'].includes(phase);
+  by('phase').textContent = { idle: 'STANDBY', countdown: 'GET READY', active: 'LIVE', paused: 'PAUSED', finished: 'ROUND COMPLETE' }[phase];
+  const seconds = phase === 'countdown' ? String(Math.ceil(remaining / 1000)) : (Math.ceil(remaining / 100) / 10).toFixed(1);
+  if (by('timer').textContent !== seconds) by('timer').textContent = seconds;
+  by('progress').value = phase === 'countdown' ? 30000 : remaining;
+  by('score').textContent = String(score);
+  by('combo-label').textContent = phase === 'finished' ? 'BEST COMBO' : 'COMBO';
+  by('combo').textContent = String(phase === 'finished' ? best : combo);
+  by('median').textContent = median === null ? '—' : `${Math.round(median)} ms`;
+  action.hidden = !canAct;
+  if (canAct) action.textContent = { idle: 'Start round', paused: 'Resume', finished: 'Play again' }[phase];
+  if (phaseChanged || flash) {
+    by('hint').textContent = flash || { idle: 'Tap or click the diamond. On a keyboard, use 1–9 as marked.', countdown: 'Wait for the first diamond.', active: 'Tap the diamond or use its numbered key.', paused: 'The clock is stopped. Resume when ready.', finished: 'Round complete. Ready for another?' }[phase];
+    flash = '';
+  }
+  if (targetChanged) {
+    cells.forEach((btn, i) => {
+      const hot = target === i;
+      btn.classList.toggle('hot', hot);
+      btn.setAttribute('aria-label', hot ? `Cell ${i + 1}: target diamond` : `Cell ${i + 1}`);
+      btn.setAttribute('aria-disabled', String(phase !== 'active'));
+      btn.tabIndex = phase === 'active' ? 0 : -1;
+      btn.lastElementChild.textContent = hot ? '◆' : '·';
+    });
+    displayedSignal = phase === 'active' ? signal : -1;
+    if (phase === 'active') by('announce').textContent = `Target ${target + 1}`;
+    if (phase === 'paused') by('announce').textContent = 'Paused. Choose Resume when ready.';
+    if (phase === 'finished') by('announce').textContent = `Round complete. ${score} hits. Best combo ${best}.`;
+  }
+  if (phaseChanged && phase === 'active' && document.activeElement === by('board')) {
+    cells[0].focus({ preventScroll: true });
+  }
+  if (phaseChanged && phase === 'finished' && !document.hidden) action.focus({ preventScroll: true });
+  last = state;
+  if (frame) cancelAnimationFrame(frame);
+  frame = (!document.hidden && (phase === 'active' || phase === 'countdown')) ? requestAnimationFrame(render) : 0;
+}
+action.addEventListener('click', () => {
+  if (document.hidden) return;
+  const phase = round.snapshot(clock()).phase;
+  if (phase === 'paused') round.resume(clock());
+  else if (phase === 'idle' || phase === 'finished') round.start(clock());
+  pending.clear();
+  flash = '';
+  render();
+  if (last.phase === 'active') cells[0].focus({ preventScroll: true });
+  else by('board').focus({ preventScroll: true });
+});
+document.addEventListener('keydown', (event) => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+  if (/^[1-9]$/.test(event.key) && last?.phase === 'active') {
+    event.preventDefault();
+    if (!event.repeat) strike(Number(event.key) - 1, displayedSignal);
+  } else if (event.repeat && (event.key === 'Enter' || event.key === ' ') && cells.includes(document.activeElement)) {
+    event.preventDefault();
+  }
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  document.addEventListener(type, (event) => pending.delete(event.pointerId));
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    round.pause(clock());
+    pending.clear();
+  }
+  render();
+  if (!document.hidden && last?.phase === 'paused') action.focus({ preventScroll: true });
+});
+const motion = by('motion');
+motion.checked = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const syncMotion = () => { document.documentElement.dataset.motion = motion.checked ? 'reduce' : 'normal'; };
+motion.addEventListener('change', syncMotion);
+syncMotion();
+render();
+
+})();
+</script>
+</body>
+</html>
